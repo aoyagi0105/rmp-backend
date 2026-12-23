@@ -9,3 +9,5 @@ Route::get('/user', function (Request $request) {
 })->middleware('auth:sanctum');
 
 Route::post('/survey', [SurveyController::class, 'store']);
+
+Route::post('/email', [SurveyController::class, 'sendEmail']);

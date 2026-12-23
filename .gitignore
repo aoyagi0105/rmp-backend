@@ -24,3 +24,11 @@ _ide_helper.php
 Homestead.json
 Homestead.yaml
 Thumbs.db
+.neon
+.agents
+
+# Personal AI/dev tooling
+CLAUDE.md
+boost.json
+skills-lock.json
+neon.ts
