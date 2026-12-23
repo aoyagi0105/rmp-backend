@@ -2,71 +2,68 @@
 
 namespace App\Http\Controllers\Api;
 
-use Illuminate\Support\Facades\Log;
 use App\Http\Controllers\Controller;
-use Illuminate\Http\Request;
-use Resend;
+use App\Http\Requests\SendSurveyEmailRequest;
+use App\Http\Requests\StoreSurveyRequest;
+use App\Mail\SurveyResultsMail;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Mail;
+use Throwable;
 
 class SurveyController extends Controller
 {
-    public function store(Request $request)
+    /**
+     * Rank the desire factors and return the indexes of the top three.
+     */
+    public function store(StoreSurveyRequest $request): JsonResponse
     {
-        $userAnswer = $request->answers;
-        $chunked2DArray = array_chunk($userAnswer, 6);
-        $sixPlusedUserAnswerArray = array_map('array_sum', $chunked2DArray);
-        arsort($sixPlusedUserAnswerArray);
-        $rankedKeys = array_keys($sixPlusedUserAnswerArray);
-        $top3Keys = array_slice($rankedKeys, 0, 3);
-
+        $factorScores = $this->sumScoresPerFactor($request->validated('answers'));
+        arsort($factorScores);
+        $top3Keys = array_slice(array_keys($factorScores), 0, 3);
 
         return response()->json([
             'status' => 'success',
             'message' => 'backend received survey data',
-            'datas' => $top3Keys
+            'datas' => $top3Keys,
         ], 200);
     }
 
-    public function sixPlusedArray(array $arrayData): array {
-        $chunks = array_chunk($arrayData, 6);
-        $result = array_map('array_sum', $chunks);
-        return $result;
-    }
-
-    public function sendEmail(Request $request)
+    /**
+     * Email the top three results to the given address.
+     */
+    public function sendEmail(SendSurveyEmailRequest $request): JsonResponse
     {
-        $resend = Resend::client(env('RESEND_API_KEY'));
+        try {
+            Mail::to($request->validated('email'))
+                ->send(new SurveyResultsMail($request->rankedResults(), $request->language()));
+        } catch (Throwable $exception) {
+            Log::error('Failed to send RMP survey results email.', [
+                'exception' => $exception->getMessage(),
+            ]);
 
-        $email = $request->input('email');
-        $rank1Data = $request->input('rank1Data');
-        $rank2Data = $request->input('rank2Data');
-        $rank3Data = $request->input('rank3Data');
-
-        Log::info('RMP Email Request Data:', [
-            'email' => $email,
-            'rank1' => $rank1Data,
-            'rank2' => $rank2Data,
-            'rank3' => $rank3Data,
-        ]);
-
-
-        // Here you would typically use a mail service to send the email.
-        // For example, using Laravel's Mail facade:
-        // Mail::to($email)->send(new YourMailableClass($subject, $message));
-
-        $resend->emails()->send([
-            'from' => 'onboarding@resend.dev',
-            'to' => $email,
-            'subject' => 'Your Survey Results',
-            'html' => view('emails.survey_results', [
-                'rank1Data' => $rank1Data,
-                'rank2Data' => $rank2Data,
-                'rank3Data' => $rank3Data
-            ])->render()
-        ]);
+            return response()->json([
+                'status' => 'error',
+                'message' => 'Failed to send email',
+            ], 502);
+        }
 
         return response()->json([
             'status' => 'success',
-            'message' => 'Email sent successfully'
+            'message' => 'Email sent successfully',
         ], 200);
+    }
+
+    /**
+     * Sum the answers of each factor (every six answers form one factor).
+     *
+     * @param  list<int|string>  $answers
+     * @return array<int, int>
+     */
+    private function sumScoresPerFactor(array $answers): array
+    {
+        $chunks = array_chunk(array_map('intval', $answers), StoreSurveyRequest::ANSWERS_PER_FACTOR);
+
+        return array_map('array_sum', $chunks);
     }
 }
