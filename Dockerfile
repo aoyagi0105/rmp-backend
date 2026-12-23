@@ -1,4 +1,4 @@
-FROM php:8.3-cli
+FROM php:8.4-cli
 
 # 필수 패키지 및 PHP 확장 설치
 RUN apt-get update && apt-get install -y \
